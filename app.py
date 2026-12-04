@@ -328,7 +328,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     valor_pedagio_un = _num(dados.get("valor_pedagio_un"), 0.0)
     pedagio_ida_volta = _num(dados.get("pedagio_ida_volta"), round(qtd_pedagios * valor_pedagio_un * 2.0, 2))
     horas_dia = _num(dados.get("horas_dia"), 8.0)
-    valor_hora = 200.0 if fora_de_sp else _num(dados.get("valor_hora"), 100.0)
+    valor_hora = 190.0 if fora_de_sp else _num(dados.get("valor_hora"), 80.0)
     dias = max(1, int(_num(dados.get("dias"), 5.0)))
     periculosidade_dia = _num(dados.get("periculosidade_dia"), periculosidade_por_cidade(cidade))
     almoco_dia = _num(dados.get("almoco_dia"), 45.0)
