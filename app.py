@@ -7,6 +7,7 @@ import io
 from io import BytesIO
 import json
 import math
+import os
 import re
 import secrets
 import socket
@@ -41,8 +42,8 @@ BASE_LAT = -22.6940472
 BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
 
-USUARIO_REMOTO = "charliesp"
-SENHA_REMOTA = "102030"
+USUARIO_REMOTO = os.environ.get("AIC_USER", "charliesp")
+SENHA_REMOTA = os.environ.get("AIC_PASS", "102030")
 CHAVE_SESSAO = secrets.token_bytes(32)
 NOME_COOKIE_SESSAO = "aic_calc_sessao"
 
@@ -79,6 +80,20 @@ PRACAS_PEDAGIO_SP = [
     ("Jaú / Brotas (SP-225)", -22.2950, -48.5580, 11.90),
     ("Agudos / Bauru (SP-225)", -22.3340, -48.9860, 11.90),
 ]
+
+
+def formatar_brl(valor: float) -> str:
+    return f"R$ {valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def arredondar_comercial(valor: float, modo: str = "dezena") -> float:
+    modo_limpo = (modo or "dezena").strip().lower()
+    if modo_limpo == "exato":
+        return round(valor, 2)
+    if modo_limpo == "centena":
+        return float(round(valor / 100.0) * 100.0)
+    # Padrão: dezena (ex.: 6982.81 -> 6980.00)
+    return float(round(valor / 10.0) * 10.0)
 
 
 def _gerar_token_sessao(usuario: str) -> str:
@@ -131,7 +146,7 @@ def obter_ip_local() -> str:
         sock.close()
 
 
-def gerar_qrcode_png_bytes(url: str, salvar_arquivo: str = "qrcode_calculadora_mobile.png") -> bytes | None:
+def gerar_qrcode_png_bytes(url: str, salvar_arquivo: str | None = None) -> bytes | None:
     if not (HAS_QRCODE and qrcode and HAS_PIL and Image):
         return None
     qr = qrcode.QRCode(version=1, box_size=8, border=2)
@@ -139,7 +154,10 @@ def gerar_qrcode_png_bytes(url: str, salvar_arquivo: str = "qrcode_calculadora_m
     qr.make(fit=True)
     img = qr.make_image(fill_color="black", back_color="white").convert("RGB")
     if salvar_arquivo:
-        img.save(salvar_arquivo)
+        try:
+            img.save(salvar_arquivo)
+        except Exception:
+            pass
     buf = BytesIO()
     img.save(buf, format="PNG")
     return buf.getvalue()
@@ -247,7 +265,7 @@ def estimar_rota_e_pedagios(cidade: str, uf: str, bairro: str) -> dict:
             r_geo = requests.get(
                 "https://nominatim.openstreetmap.org/search",
                 params={"q": destino_query, "format": "json", "limit": 1},
-                headers={"User-Agent": "Mozilla/5.0 AIC_Calculadora_Web/1.2"},
+                headers={"User-Agent": "Mozilla/5.0 AIC_Calculadora_Web/1.3"},
                 timeout=8,
             )
             dados_geo = r_geo.json()
@@ -262,7 +280,7 @@ def estimar_rota_e_pedagios(cidade: str, uf: str, bairro: str) -> dict:
                 )
                 r_rota = requests.get(
                     osrm_url,
-                    headers={"User-Agent": "Mozilla/5.0 AIC_Calculadora_Web/1.2"},
+                    headers={"User-Agent": "Mozilla/5.0 AIC_Calculadora_Web/1.3"},
                     timeout=8,
                 )
                 dados_rota = r_rota.json()
@@ -316,9 +334,11 @@ def _num(valor, padrao: float) -> float:
 
 
 def calcular_orcamento_completo(dados: dict) -> dict:
+    operacao = (dados.get("operacao") or "Investigação e Monitoramento de Campo").strip()
     cidade = (dados.get("cidade") or "Piracicaba").strip() or "Não informada"
     uf = (dados.get("uf") or "SP").strip().upper()
     bairro = (dados.get("bairro") or "").strip()
+    modo_arredondamento = (dados.get("arredondamento") or "dezena").strip().lower()
 
     fora_de_sp = bool(uf) and uf != "SP"
     dist_ida = _num(dados.get("distancia_ida"), 0.0)
@@ -368,7 +388,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
 
     custo_alimentacao = dias * almoco_dia
 
-    total_geral = (
+    total_bruto = (
         custo_honorarios
         + custo_periculosidade
         + custo_combustivel
@@ -377,70 +397,115 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         + custo_hotel
         + passagem_aerea
     )
-    sinal_50 = total_geral * 0.50
+    total_comercial = arredondar_comercial(total_bruto, modo_arredondamento)
+    sinal_50 = round(total_comercial * 0.50, 2)
+    restante_50 = round(total_comercial - sinal_50, 2)
 
-    destino_str = f"{cidade} - {uf}"
+    data_hoje = datetime.now().strftime("%d/%m/%Y")
+    data_hora = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    destino_interno = f"{cidade} - {uf}"
     if normalizar_texto(cidade) == "piracicaba":
-        destino_str += f" (Bairro: {bairro})" if bairro else " (Bairro não definido)"
+        destino_interno += f" (Bairro: {bairro})" if bairro else " (Bairro não definido)"
 
-    linhas = [
+    destino_cliente = f"{cidade} - {uf} (Base operacional: {ORIGEM_ORCAMENTO_LABEL})"
+    if normalizar_texto(cidade) == "piracicaba" and bairro:
+        destino_cliente = f"{cidade} - {uf} / {bairro} (Base operacional: {ORIGEM_ORCAMENTO_LABEL})"
+
+    # 1) PROPOSTA LIMPA PARA O CLIENTE
+    linhas_cliente = [
         "=" * 64,
-        "ORÇAMENTO OPERACIONAL — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
-        f"Data/Hora : {datetime.now().strftime('%d/%m/%Y %H:%M')}",
+        "PROPOSTA DE SERVIÇOS — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
+        f"Data: {data_hoje}",
         "=" * 64,
-        f"ORIGEM : {ORIGEM_ORCAMENTO_LABEL}",
-        f"DESTINO : {destino_str}",
+        f"OPERAÇÃO : {operacao}",
+        f"LOCAL    : {destino_cliente}",
+        f"ESCOPO   : {dias:02d} dias de operação",
+        "",
+        "--- O QUE ESTÁ INCLUSO ---",
+        "• Equipe técnica especializada em campo (campana e monitoramento);",
+        "• Deslocamento operacional completo;",
+        "• Recursos de captação de imagem e registros probatórios;",
+        "• Relatório técnico circunstanciado ao final da operação.",
+        "",
+        "-" * 64,
+        f"INVESTIMENTO TOTAL : {formatar_brl(total_comercial)}",
+        f"CONDIÇÃO DE PAGAMENTO : 50% na contratação ({formatar_brl(sinal_50)}) + 50% na entrega do relatório ({formatar_brl(restante_50)})",
+        "-" * 64,
+        "Validade da proposta: 5 dias corridos.",
+    ]
+
+    # 2) CALCULADORA / VISÃO INTERNA COMPLETA
+    linhas_internas = [
+        "=" * 64,
+        "CONTROLE INTERNO OPERACIONAL — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
+        f"Data/Hora : {data_hora}",
+        "=" * 64,
+        f"ORIGEM    : {ORIGEM_ORCAMENTO_LABEL}",
+        f"DESTINO   : {destino_interno}",
+        f"OPERAÇÃO  : {operacao}",
     ]
     if fora_de_sp:
-        linhas.append(f"TARIFA UF : Fora de SP ({uf}) -> R$ 200,00/hora aplicado")
+        linhas_internas.append(f"TARIFA UF : Fora de SP ({uf}) -> {formatar_brl(valor_hora)}/hora aplicado")
     if distancia_indefinida:
-        linhas.append("DISTÂNCIA : Não definido | Total rodado: Não definido")
+        linhas_internas.append("DISTÂNCIA : Não definido | Total rodado: Não definido")
     else:
-        linhas.append(f"DISTÂNCIA : {dist_ida:.1f} km (ida) | Total rodado: {dist_total:.1f} km")
+        linhas_internas.append(f"DISTÂNCIA : {dist_ida:.1f} km (ida) | Total rodado: {dist_total:.1f} km")
 
-    linhas.extend([
+    linhas_internas.extend([
         f"LOGÍSTICA : {modo_viagem}",
-        f"CARGA : {dias} dia(s) x {horas_dia:.1f}h/dia = {total_horas:.1f} horas totais",
+        f"CARGA     : {dias} dia(s) x {horas_dia:.1f}h/dia = {total_horas:.1f} horas totais",
         "",
-        "--- DETALHAMENTO ---",
-        f"1. Diárias Técnicas ({dias}d x R$ {valor_diaria_tecnica:.2f}/dia) : R$ {custo_honorarios:>9.2f}",
-        f"2. Periculosidade ({dias}d x R$ {periculosidade_dia:.2f}/dia) : R$ {custo_periculosidade:>9.2f}",
+        "--- DETALHAMENTO INTERNO ---",
+        f"1. Diárias Técnicas ({dias}d x {formatar_brl(valor_diaria_tecnica)}/dia) : {formatar_brl(custo_honorarios):>12}",
+        f"2. Periculosidade ({dias}d x {formatar_brl(periculosidade_dia)}/dia)   : {formatar_brl(custo_periculosidade):>12}",
     ])
 
     if distancia_indefinida:
-        linhas.append("3. Combustível (Distância base não definida) : R$ 0.00")
+        linhas_internas.append(f"3. Combustível (Distância base não definida)           : {formatar_brl(0.0):>12}")
     else:
-        linhas.append(f"3. Combustível ({litros_necessarios:.1f}L @ {consumo:.1f}km/L x R$ {preco_comb:.2f}) : R$ {custo_combustivel:>9.2f}")
+        linhas_internas.append(
+            f"3. Combustível ({litros_necessarios:.1f}L @ {consumo:.1f}km/L x {formatar_brl(preco_comb)}) : {formatar_brl(custo_combustivel):>12}"
+        )
 
-    linhas.extend([
-        f"4. Pedágios ({qtd_pedagios} praça(s)/ida | ~R$ {valor_pedagio_un:.2f}/un) : R$ {custo_pedagio_total:>9.2f}",
-        f"5. Alimentação/Almoço ({dias}d x R$ {almoco_dia:.2f}/dia) : R$ {custo_alimentacao:>9.2f}",
+    linhas_internas.extend([
+        f"4. Pedágios ({qtd_pedagios} praça(s)/ida | ~{formatar_brl(valor_pedagio_un)}/un)       : {formatar_brl(custo_pedagio_total):>12}",
+        f"5. Alimentação/Almoço ({dias}d x {formatar_brl(almoco_dia)}/dia)         : {formatar_brl(custo_alimentacao):>12}",
     ])
 
     if precisa_hotel:
-        linhas.append(f"6. Hospedagem Hotel (>100km: {qtd_diarias_hotel}x R$ {hotel_diaria:.2f}) : R$ {custo_hotel:>9.2f}")
+        linhas_internas.append(
+            f"6. Hospedagem Hotel (>100km: {qtd_diarias_hotel}x {formatar_brl(hotel_diaria)})     : {formatar_brl(custo_hotel):>12}"
+        )
     else:
-        linhas.append("6. Hospedagem Hotel (<=100km - Isento) : R$ 0.00")
+        linhas_internas.append(f"6. Hospedagem Hotel (<=100km - Isento)               : {formatar_brl(0.0):>12}")
 
     if fora_de_sp:
-        linhas.append(f"7. Passagem Aérea Ida+Volta (Fora SP - {uf}) : R$ {passagem_aerea:>9.2f}")
+        linhas_internas.append(
+            f"7. Passagem Aérea Ida+Volta (Fora SP - {uf})          : {formatar_brl(passagem_aerea):>12}"
+        )
     else:
-        linhas.append("7. Passagem Aérea Ida+Volta (Estado de SP) : R$ 0.00")
+        linhas_internas.append(f"7. Passagem Aérea Ida+Volta (Estado de SP)           : {formatar_brl(0.0):>12}")
 
-    linhas.extend([
+    linhas_internas.extend([
         "-" * 64,
-        f"VALOR TOTAL DO SERVIÇO : R$ {total_geral:>9.2f}",
-        f"CONDIÇÃO PADRÃO (50% Entrada / 50% Entrega) : R$ {sinal_50:>9.2f} + R$ {sinal_50:>9.2f}",
+        f"CUSTO / SOMA BRUTA CALCULADA                         : {formatar_brl(total_bruto):>12}",
+        f"VALOR COMERCIAL ({modo_arredondamento.upper()})                         : {formatar_brl(total_comercial):>12}",
+        f"PARCELAS (50% / 50%)                                 : {formatar_brl(sinal_50)} + {formatar_brl(restante_50)}",
         "-" * 64,
     ])
 
     return {
-        "total": round(total_geral, 2),
-        "sinal_50": round(sinal_50, 2),
+        "total": round(total_comercial, 2),
+        "total_bruto": round(total_bruto, 2),
+        "sinal_50": sinal_50,
+        "restante_50": restante_50,
         "periculosidade_dia": periculosidade_dia,
         "valor_hora": valor_hora,
         "hotel_diaria": hotel_diaria if precisa_hotel else 0.0,
-        "texto": "\n".join(linhas),
+        "texto_cliente": "\n".join(linhas_cliente),
+        "texto_interno": "\n".join(linhas_internas),
+        "texto": "\n".join(linhas_cliente),
     }
 
 
@@ -541,10 +606,10 @@ HTML_CALCULADORA = """<!doctype html>
       font-family: Consolas, monospace;
     }
     .container {
-      max-width: 1120px;
+      max-width: 1160px;
       margin: 0 auto;
       display: grid;
-      grid-template-columns: 1fr 1.15fr;
+      grid-template-columns: 1.05fr 1.15fr;
       gap: 14px;
     }
     @media (max-width: 860px) {
@@ -569,8 +634,8 @@ HTML_CALCULADORA = """<!doctype html>
       align-items: center;
     }
     .qr-box img {
-      width: 156px;
-      height: 156px;
+      width: 132px;
+      height: 132px;
       background: #ffffff;
       padding: 6px;
       border-radius: 6px;
@@ -580,16 +645,18 @@ HTML_CALCULADORA = """<!doctype html>
       grid-template-columns: 1fr 1fr;
       gap: 8px 12px;
     }
+    .full { grid-column: 1 / -1; }
     @media (max-width: 540px) {
       .grid-2 { grid-template-columns: 1fr; }
+      .full { grid-column: auto; }
     }
     label {
       display: block;
-      font-size: 0.8rem;
+      font-size: 0.78rem;
       color: var(--muted);
       margin-bottom: 3px;
     }
-    input {
+    input, select {
       width: 100%;
       padding: 7px 9px;
       background: var(--input);
@@ -597,7 +664,7 @@ HTML_CALCULADORA = """<!doctype html>
       border: 1px solid var(--border);
       border-radius: 4px;
       font-family: inherit;
-      font-size: 0.9rem;
+      font-size: 0.88rem;
     }
     .btn-row {
       display: flex;
@@ -607,7 +674,7 @@ HTML_CALCULADORA = """<!doctype html>
     }
     button {
       flex: 1;
-      min-width: 150px;
+      min-width: 140px;
       padding: 10px;
       border: none;
       border-radius: 5px;
@@ -619,6 +686,7 @@ HTML_CALCULADORA = """<!doctype html>
     .btn-green { background: var(--green); color: #081016; }
     .btn-amber { background: #2a1919; color: var(--amber); border: 1px solid var(--amber); }
     .btn-wpp { background: #128c7e; color: #ffffff; border: 1px solid #25d366; }
+    .tab-active { outline: 2px solid var(--green); }
     pre {
       background: #080c10;
       border: 1px solid var(--border);
@@ -626,46 +694,55 @@ HTML_CALCULADORA = """<!doctype html>
       padding: 12px;
       color: var(--green);
       white-space: pre-wrap;
-      min-height: 340px;
-      font-size: 0.86rem;
+      min-height: 360px;
+      font-size: 0.84rem;
       margin: 0;
     }
-    .muted { color: var(--muted); font-size: 0.82rem; }
+    .muted { color: var(--muted); font-size: 0.8rem; }
   </style>
 </head>
 <body>
-  <div class="card" style="max-width:1120px;margin:0 auto 14px;">
+  <div class="card" style="max-width:1160px;margin:0 auto 14px;">
     <h1>◈ A.I.C — CALCULADORA OPERACIONAL & LOGÍSTICA (WEB + CELULAR)</h1>
     <div class="qr-box">
       <img src="/qrcode.png" alt="QR Code para acessar no celular" onerror="this.style.display='none'" />
       <div>
         <div><strong>Acesso no celular / outro dispositivo:</strong></div>
         <div style="margin:6px 0;"><a href="__MOBILE_URL__" style="color:#00e5ff;">__MOBILE_URL__</a></div>
-        <div class="muted" id="status_web">Origem no orçamento: Piracicaba - SP • Login externo ativo</div>
+        <div class="muted" id="status_web">Origem: Piracicaba - SP • Modo padrão: Proposta enxuta para cliente</div>
       </div>
     </div>
   </div>
 
   <div class="container">
     <div class="card">
-      <h2>[ PARÂMETROS & CUSTOS ]</h2>
+      <h2>[ CALCULADORA INTERNA — PARÂMETROS & CUSTOS ]</h2>
       <div class="grid-2">
-        <div><label>Cidade de Destino</label><input id="cidade" value="Piracicaba" /></div>
+        <div class="full"><label>Tipo de Operação (aparece na proposta do cliente)</label><input id="operacao" value="Investigação e Monitoramento de Campo" /></div>
+        <div><label>Cidade de Destino</label><input id="cidade" value="Charqueada" /></div>
         <div><label>Estado (UF)</label><input id="uf" value="SP" maxlength="2" /></div>
-        <div><label>Bairro (se Piracicaba)</label><input id="bairro" value="Nova América" /></div>
-        <div><label>Distância Ida (km)</label><input id="distancia_ida" value="0.0" /></div>
+        <div><label>Bairro (se Piracicaba)</label><input id="bairro" value="" /></div>
+        <div><label>Distância Ida (km)</label><input id="distancia_ida" value="28.2" /></div>
         <div><label>Preço Combustível (R$/L)</label><input id="preco_comb" value="6.09" /></div>
         <div><label>Consumo Veículo (km/L)</label><input id="consumo" value="9.1" /></div>
-        <div><label>Qtd. Pedágios (Ida)</label><input id="qtd_pedagios" value="0" /></div>
-        <div><label>Valor Médio Pedágio (R$)</label><input id="valor_pedagio_un" value="0.00" /></div>
-        <div><label>Total Pedágios Ida+Volta (R$)</label><input id="pedagio_ida_volta" value="0.00" /></div>
+        <div><label>Qtd. Pedágios (Ida)</label><input id="qtd_pedagios" value="1" /></div>
+        <div><label>Valor Médio Pedágio (R$)</label><input id="valor_pedagio_un" value="7.40" /></div>
+        <div><label>Total Pedágios Ida+Volta (R$)</label><input id="pedagio_ida_volta" value="14.80" /></div>
         <div><label>Horas por Diária</label><input id="horas_dia" value="8" /></div>
         <div><label>Valor Hora Técnica (R$)</label><input id="valor_hora" value="100.00" /></div>
-        <div><label>Quantidade de Dias</label><input id="dias" value="5" /></div>
-        <div><label>Periculosidade / Dia (R$)</label><input id="periculosidade_dia" value="50.00" /></div>
+        <div><label>Quantidade de Dias</label><input id="dias" value="7" /></div>
+        <div><label>Periculosidade / Dia (R$)</label><input id="periculosidade_dia" value="100.00" /></div>
         <div><label>Alimentação / Dia (R$)</label><input id="almoco_dia" value="45.00" /></div>
         <div><label>Diária Hotel (&gt;100 km) (R$)</label><input id="hotel_diaria" value="160.00" /></div>
         <div><label>Passagem Aérea I+V (Fora SP)</label><input id="passagem_aerea" value="0.00" /></div>
+        <div>
+          <label>Arredondamento Valor Final</label>
+          <select id="arredondamento" onchange="calcular()">
+            <option value="dezena" selected>Dezena (ex.: R$ 6.980,00)</option>
+            <option value="centena">Centena (ex.: R$ 7.000,00)</option>
+            <option value="exato">Exato (sem arredondar)</option>
+          </select>
+        </div>
         <div><label>WhatsApp Destino (opcional, só DDD+Nº)</label><input id="wpp_telefone" placeholder="Ex: 19999999999" /></div>
       </div>
 
@@ -674,26 +751,34 @@ HTML_CALCULADORA = """<!doctype html>
         <button class="btn-amber" onclick="limparCampos()">🧹 LIMPAR</button>
       </div>
       <div class="btn-row">
-        <button class="btn-green" onclick="calcular()">⚡ CALCULAR ORÇAMENTO FINAL</button>
+        <button class="btn-green" onclick="calcular()">⚡ CALCULAR ORÇAMENTO</button>
       </div>
     </div>
 
     <div class="card">
-      <h2>[ ORÇAMENTO GERADO ]</h2>
-      <pre id="saida">Preencha os campos e clique em [CALCULAR ORÇAMENTO FINAL].</pre>
+      <h2>[ SAÍDA — CLIENTE vs. INTERNO ]</h2>
+      <div class="btn-row" style="margin-top:0;margin-bottom:10px;">
+        <button id="tab_cliente" class="btn-green tab-active" onclick="setModoVisualizacao('cliente')">📄 PROPOSTA CLIENTE</button>
+        <button id="tab_interno" class="btn-cyan" onclick="setModoVisualizacao('interno')">🔒 CONTROLE INTERNO</button>
+      </div>
+      <pre id="saida">Carregando orçamento...</pre>
       <div class="btn-row">
-        <button class="btn-cyan" onclick="copiarSaida()">📋 COPIAR ORÇAMENTO</button>
-        <button class="btn-wpp" onclick="enviarWhatsApp()">💬 ENVIAR ORÇAMENTO VIA WHATSAPP</button>
+        <button class="btn-cyan" onclick="copiarSaida()">📋 COPIAR TEXTO ATUAL</button>
+        <button class="btn-wpp" onclick="enviarWhatsApp()">💬 ENVIAR VIA WHATSAPP</button>
       </div>
     </div>
   </div>
 
   <script>
+    let ultimoResultado = { texto_cliente: '', texto_interno: '' };
+    let modoVis = 'cliente';
+
     function val(id) { return document.getElementById(id).value; }
     function setVal(id, v) { document.getElementById(id).value = v; }
 
     function payloadAtual() {
       return {
+        operacao: val('operacao'),
         cidade: val('cidade'),
         uf: val('uf'),
         bairro: val('bairro'),
@@ -709,8 +794,21 @@ HTML_CALCULADORA = """<!doctype html>
         periculosidade_dia: val('periculosidade_dia'),
         almoco_dia: val('almoco_dia'),
         hotel_diaria: val('hotel_diaria'),
-        passagem_aerea: val('passagem_aerea')
+        passagem_aerea: val('passagem_aerea'),
+        arredondamento: val('arredondamento')
       };
+    }
+
+    function renderizarSaida() {
+      const txt = modoVis === 'cliente' ? ultimoResultado.texto_cliente : ultimoResultado.texto_interno;
+      document.getElementById('saida').textContent = txt || '';
+      document.getElementById('tab_cliente').classList.toggle('tab-active', modoVis === 'cliente');
+      document.getElementById('tab_interno').classList.toggle('tab-active', modoVis === 'interno');
+    }
+
+    function setModoVisualizacao(modo) {
+      modoVis = modo;
+      renderizarSaida();
     }
 
     async function atualizarRota() {
@@ -747,12 +845,14 @@ HTML_CALCULADORA = """<!doctype html>
         document.getElementById('saida').textContent = 'Erro: ' + d.erro;
         return;
       }
+      ultimoResultado = d;
       setVal('valor_hora', Number(d.valor_hora).toFixed(2));
       setVal('periculosidade_dia', Number(d.periculosidade_dia).toFixed(2));
-      document.getElementById('saida').textContent = d.texto;
+      renderizarSaida();
     }
 
     function limparCampos() {
+      setVal('operacao', 'Investigação e Monitoramento de Campo');
       setVal('cidade', '');
       setVal('uf', 'SP');
       setVal('bairro', '');
@@ -764,7 +864,8 @@ HTML_CALCULADORA = """<!doctype html>
       setVal('periculosidade_dia', '100.00');
       setVal('hotel_diaria', '160.00');
       setVal('passagem_aerea', '0.00');
-      document.getElementById('saida').textContent = 'Campos limpos.';
+      ultimoResultado = { texto_cliente: 'Campos limpos.', texto_interno: 'Campos limpos.' };
+      renderizarSaida();
     }
 
     function copiarSaida() {
@@ -773,7 +874,7 @@ HTML_CALCULADORA = """<!doctype html>
     }
 
     function enviarWhatsApp() {
-      const txt = (document.getElementById('saida').textContent || '').trim();
+      const txt = (ultimoResultado.texto_cliente || document.getElementById('saida').textContent || '').trim();
       if (!txt) return;
       let fone = val('wpp_telefone').replace(/\D/g, '');
       if (fone.length === 10 || fone.length === 11) {
@@ -792,9 +893,10 @@ HTML_CALCULADORA = """<!doctype html>
 
 
 def iniciar_calculadora_web(porta: int = 8799, abrir_navegador: bool = True) -> None:
+    porta_ativa = int(os.environ.get("PORT", porta))
     ip_local = obter_ip_local()
-    url_local = f"http://127.0.0.1:{porta}/"
-    url_mobile = f"http://{ip_local}:{porta}/"
+    url_local = f"http://127.0.0.1:{porta_ativa}/"
+    url_mobile = f"http://{ip_local}:{porta_ativa}/"
     qr_png = gerar_qrcode_png_bytes(url_mobile)
 
     class Handler(BaseHTTPRequestHandler):
@@ -916,15 +1018,18 @@ def iniciar_calculadora_web(porta: int = 8799, abrir_navegador: bool = True) -> 
         def log_message(self, format, *args) -> None:
             return
 
-    servidor = ThreadingHTTPServer(("0.0.0.0", porta), Handler)
+    servidor = ThreadingHTTPServer(("0.0.0.0", porta_ativa), Handler)
     threading.Thread(target=servidor.serve_forever, daemon=True).start()
 
     print(f"Calculadora aberta no navegador: {url_local}")
     print(f"Acesso externo / celular: {url_mobile} (Login: {USUARIO_REMOTO} / {SENHA_REMOTA})")
     print(gerar_qrcode_ascii(url_mobile))
 
-    if abrir_navegador:
-        webbrowser.open_new_tab(url_local)
+    if abrir_navegador and not os.environ.get("PORT"):
+        try:
+            webbrowser.open_new_tab(url_local)
+        except Exception:
+            pass
 
     try:
         threading.Event().wait()
