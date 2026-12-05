@@ -3,6 +3,7 @@ import hashlib
 import hmac
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import html as html_lib
 import io
 from io import BytesIO
 import json
@@ -42,10 +43,16 @@ BASE_LAT = -22.6940472
 BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
 
+WHATSAPP_NUMERO = "5519990216320"
+MENSAGEM_ACEITE = "proposta aceita , enviar formulario !"
+
 USUARIO_REMOTO = os.environ.get("AIC_USER", "charliesp")
 SENHA_REMOTA = os.environ.get("AIC_PASS", "102030")
 CHAVE_SESSAO = secrets.token_bytes(32)
 NOME_COOKIE_SESSAO = "aic_calc_sessao"
+
+PROPOSTAS_LOCK = threading.Lock()
+PROPOSTAS_SALVAS: dict[str, dict] = {}
 
 PASSAGENS_REFERENCIA_SP = {
     "AC": 2450.00, "AL": 1650.00, "AP": 2300.00, "AM": 2200.00, "BA": 1250.00,
@@ -92,7 +99,6 @@ def arredondar_comercial(valor: float, modo: str = "dezena") -> float:
         return round(valor, 2)
     if modo_limpo == "centena":
         return float(round(valor / 100.0) * 100.0)
-    # Padrão: dezena (ex.: 6982.81 -> 6980.00)
     return float(round(valor / 10.0) * 10.0)
 
 
@@ -412,7 +418,16 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     if normalizar_texto(cidade) == "piracicaba" and bairro:
         destino_cliente = f"{cidade} - {uf} / {bairro} (Base operacional: {ORIGEM_ORCAMENTO_LABEL})"
 
-    # 1) PROPOSTA LIMPA PARA O CLIENTE
+    itens_inclusos = [
+        "Equipe técnica especializada em campo (campana e monitoramento)",
+        "Deslocamento operacional completo",
+        "Recursos de captação de imagem e registros probatórios",
+        "Relatório técnico circunstanciado ao final da operação",
+    ]
+    condicao_pagamento = (
+        f"50% na contratação ({formatar_brl(sinal_50)}) + 50% na entrega do relatório ({formatar_brl(restante_50)})"
+    )
+
     linhas_cliente = [
         "=" * 64,
         "PROPOSTA DE SERVIÇOS — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
@@ -423,19 +438,15 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         f"ESCOPO   : {dias:02d} dias de operação",
         "",
         "--- O QUE ESTÁ INCLUSO ---",
-        "• Equipe técnica especializada em campo (campana e monitoramento);",
-        "• Deslocamento operacional completo;",
-        "• Recursos de captação de imagem e registros probatórios;",
-        "• Relatório técnico circunstanciado ao final da operação.",
+        *[f"• {item};" for item in itens_inclusos],
         "",
         "-" * 64,
         f"INVESTIMENTO TOTAL : {formatar_brl(total_comercial)}",
-        f"CONDIÇÃO DE PAGAMENTO : 50% na contratação ({formatar_brl(sinal_50)}) + 50% na entrega do relatório ({formatar_brl(restante_50)})",
+        f"CONDIÇÃO DE PAGAMENTO : {condicao_pagamento}",
         "-" * 64,
         "Validade da proposta: 5 dias corridos.",
     ]
 
-    # 2) CALCULADORA / VISÃO INTERNA COMPLETA
     linhas_internas = [
         "=" * 64,
         "CONTROLE INTERNO OPERACIONAL — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
@@ -495,6 +506,17 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "-" * 64,
     ])
 
+    proposta_web = {
+        "data": data_hoje,
+        "operacao": operacao,
+        "local": destino_cliente,
+        "escopo": f"{dias:02d} dias de operação",
+        "incluso": itens_inclusos,
+        "investimento": formatar_brl(total_comercial),
+        "pagamento": condicao_pagamento,
+        "validade": "5 dias corridos",
+    }
+
     return {
         "total": round(total_comercial, 2),
         "total_bruto": round(total_bruto, 2),
@@ -503,10 +525,310 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "periculosidade_dia": periculosidade_dia,
         "valor_hora": valor_hora,
         "hotel_diaria": hotel_diaria if precisa_hotel else 0.0,
+        "proposta_web": proposta_web,
         "texto_cliente": "\n".join(linhas_cliente),
         "texto_interno": "\n".join(linhas_internas),
         "texto": "\n".join(linhas_cliente),
     }
+
+
+def criar_proposta_link(dados_prop: dict) -> str:
+    token = secrets.token_urlsafe(8)
+    with PROPOSTAS_LOCK:
+        PROPOSTAS_SALVAS[token] = {
+            "criado_em": datetime.now().strftime("%d/%m/%Y %H:%M"),
+            "aceita": False,
+            "dados": dados_prop,
+        }
+    return token
+
+
+def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
+    e = html_lib.escape
+    data_txt = e(str(prop.get("data") or datetime.now().strftime("%d/%m/%Y")))
+    operacao_txt = e(str(prop.get("operacao") or "Investigação e Monitoramento de Campo"))
+    local_txt = e(str(prop.get("local") or ORIGEM_ORCAMENTO_LABEL))
+    escopo_txt = e(str(prop.get("escopo") or "05 dias de operação"))
+    investimento_txt = e(str(prop.get("investimento") or "R$ 0,00"))
+    pagamento_txt = e(str(prop.get("pagamento") or ""))
+    validade_txt = e(str(prop.get("validade") or "5 dias corridos"))
+
+    inclusos = prop.get("incluso") or []
+    itens_html = "".join(f"<li>{e(str(item))}</li>" for item in inclusos)
+
+    link_aceite = f"https://wa.me/{WHATSAPP_NUMERO}?text={urllib.parse.quote(MENSAGEM_ACEITE)}"
+    link_sair = f"https://wa.me/{WHATSAPP_NUMERO}"
+
+    return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>A.I.C — Proposta de Serviços</title>
+  <style>
+    * {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background:
+        radial-gradient(circle at 15% 10%, rgba(0, 229, 255, 0.16), transparent 36%),
+        radial-gradient(circle at 85% 20%, rgba(14, 165, 233, 0.16), transparent 40%),
+        linear-gradient(180deg, #030712 0%, #061024 55%, #030712 100%);
+      color: #e2f1ff;
+      min-height: 100vh;
+      padding: 22px 14px 36px;
+    }}
+    .matrix-grid {{
+      position: fixed;
+      inset: 0;
+      background-image:
+        linear-gradient(rgba(0, 229, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(0, 229, 255, 0.04) 1px, transparent 1px);
+      background-size: 28px 28px;
+      pointer-events: none;
+      z-index: 0;
+    }}
+    .container {{
+      position: relative;
+      z-index: 1;
+      max-width: 720px;
+      margin: 0 auto;
+    }}
+    .hud-card {{
+      background: rgba(7, 17, 36, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.38);
+      box-shadow: 0 0 28px rgba(0, 212, 255, 0.14), inset 0 0 18px rgba(0, 212, 255, 0.04);
+      border-radius: 14px;
+      padding: 22px;
+    }}
+    .top-bar {{
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      border-bottom: 1px solid rgba(56, 189, 248, 0.25);
+      padding-bottom: 14px;
+      margin-bottom: 16px;
+    }}
+    .brand {{
+      font-size: 22px;
+      font-weight: 800;
+      letter-spacing: 2px;
+      color: #00e5ff;
+      text-shadow: 0 0 12px rgba(0, 229, 255, 0.45);
+    }}
+    .brand-sub {{
+      font-size: 11px;
+      letter-spacing: 1.4px;
+      color: #7dd3fc;
+      text-transform: uppercase;
+      margin-top: 3px;
+    }}
+    .chip-data {{
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      border: 1px solid rgba(0, 229, 255, 0.45);
+      background: rgba(2, 132, 199, 0.18);
+      color: #bae6fd;
+      font-weight: 600;
+    }}
+    .wave-bar {{
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 16px;
+      margin-bottom: 16px;
+    }}
+    .wave-bar span {{
+      width: 4px;
+      border-radius: 2px;
+      background: linear-gradient(180deg, #00e5ff, #0284c7);
+      opacity: 0.8;
+    }}
+    .wave-bar span:nth-child(1) {{ height: 6px; }}
+    .wave-bar span:nth-child(2) {{ height: 13px; }}
+    .wave-bar span:nth-child(3) {{ height: 16px; }}
+    .wave-bar span:nth-child(4) {{ height: 9px; }}
+    .wave-bar span:nth-child(5) {{ height: 15px; }}
+    .wave-bar span:nth-child(6) {{ height: 7px; }}
+    .wave-bar span:nth-child(7) {{ height: 14px; }}
+    .wave-bar span:nth-child(8) {{ height: 6px; }}
+    .info-grid {{
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-bottom: 18px;
+    }}
+    .info-row {{
+      background: rgba(3, 10, 24, 0.85);
+      border: 1px solid rgba(30, 58, 95, 0.9);
+      border-left: 3px solid #00e5ff;
+      border-radius: 8px;
+      padding: 10px 14px;
+    }}
+    .info-label {{
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: #38bdf8;
+      font-weight: 700;
+      margin-bottom: 3px;
+    }}
+    .info-val {{
+      font-size: 14px;
+      color: #f0f9ff;
+    }}
+    .sec-title {{
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: #00e5ff;
+      font-weight: 700;
+      margin: 0 0 10px 0;
+    }}
+    .incluso-list {{
+      list-style: none;
+      padding: 0;
+      margin: 0 0 18px 0;
+    }}
+    .incluso-list li {{
+      padding: 8px 12px;
+      margin-bottom: 8px;
+      border-radius: 8px;
+      background: rgba(8, 22, 48, 0.78);
+      border: 1px solid rgba(56, 189, 248, 0.22);
+      font-size: 14px;
+      color: #e0f2fe;
+    }}
+    .incluso-list li::before {{
+      content: "▸ ";
+      color: #00e5ff;
+      font-weight: bold;
+    }}
+    .invest-box {{
+      background: linear-gradient(135deg, rgba(2, 132, 199, 0.24), rgba(0, 229, 255, 0.08));
+      border: 1px solid rgba(0, 229, 255, 0.55);
+      border-radius: 10px;
+      padding: 15px;
+      margin-bottom: 12px;
+    }}
+    .invest-valor {{
+      font-size: 24px;
+      font-weight: 800;
+      color: #ffffff;
+      text-shadow: 0 0 14px rgba(0, 229, 255, 0.35);
+      margin-bottom: 6px;
+    }}
+    .invest-cond {{
+      font-size: 13px;
+      color: #bae6fd;
+      line-height: 1.45;
+    }}
+    .validade-txt {{
+      font-size: 12px;
+      color: #94a3b8;
+      margin-bottom: 20px;
+    }}
+    .acoes {{
+      display: flex;
+      gap: 12px;
+      flex-wrap: wrap;
+    }}
+    .btn-aceitar {{
+      flex: 2;
+      min-width: 210px;
+      padding: 15px 18px;
+      border-radius: 10px;
+      border: 1px solid #00e5ff;
+      background: linear-gradient(90deg, #0284c7, #00b8d4);
+      color: #ffffff;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+      box-shadow: 0 0 20px rgba(0, 229, 255, 0.25);
+    }}
+    .btn-sair {{
+      flex: 1;
+      min-width: 130px;
+      padding: 15px 18px;
+      border-radius: 10px;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      background: rgba(15, 23, 42, 0.92);
+      color: #e2e8f0;
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+      text-decoration: none;
+      cursor: pointer;
+    }}
+  </style>
+</head>
+<body>
+  <div class="matrix-grid"></div>
+  <div class="container">
+    <div class="hud-card">
+      <div class="top-bar">
+        <div>
+          <div class="brand">A.I.C</div>
+          <div class="brand-sub">Agência de Investigação Charlie // Proposta de Serviços</div>
+        </div>
+        <div class="chip-data">Data: {data_txt}</div>
+      </div>
+
+      <div class="wave-bar" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
+
+      <div class="info-grid">
+        <div class="info-row">
+          <div class="info-label">Operação</div>
+          <div class="info-val">{operacao_txt}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-label">Local</div>
+          <div class="info-val">{local_txt}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-label">Escopo</div>
+          <div class="info-val">{escopo_txt}</div>
+        </div>
+      </div>
+
+      <div class="sec-title">O que está incluso</div>
+      <ul class="incluso-list">
+        {itens_html}
+      </ul>
+
+      <div class="invest-box">
+        <div class="info-label">Investimento Total</div>
+        <div class="invest-valor">{investimento_txt}</div>
+        <div class="invest-cond"><strong>Condição de pagamento:</strong> {pagamento_txt}</div>
+      </div>
+
+      <div class="validade-txt">Validade da proposta: {validade_txt}.</div>
+
+      <div class="acoes">
+        <a class="btn-aceitar" href="{e(link_aceite)}" onclick="registrarAceite()">Enviar formulário</a>
+        <a class="btn-sair" href="{e(link_sair)}">Sair</a>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function registrarAceite() {{
+      if (navigator.sendBeacon) {{
+        navigator.sendBeacon("/api/proposta/{e(token)}/aceita");
+      }}
+    }}
+  </script>
+</body>
+</html>
+"""
 
 
 HTML_LOGIN = """<!doctype html>
@@ -672,7 +994,7 @@ HTML_CALCULADORA = """<!doctype html>
       margin-top: 10px;
       flex-wrap: wrap;
     }
-    button {
+    button, a.btn-link-abrir {
       flex: 1;
       min-width: 140px;
       padding: 10px;
@@ -681,6 +1003,9 @@ HTML_CALCULADORA = """<!doctype html>
       font-family: inherit;
       font-weight: bold;
       cursor: pointer;
+      text-align: center;
+      text-decoration: none;
+      font-size: 0.85rem;
     }
     .btn-cyan { background: #0d2b3e; color: var(--cyan); border: 1px solid var(--cyan); }
     .btn-green { background: var(--green); color: #081016; }
@@ -699,6 +1024,13 @@ HTML_CALCULADORA = """<!doctype html>
       margin: 0;
     }
     .muted { color: var(--muted); font-size: 0.8rem; }
+    .link-proposta-box {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      background: #080c10;
+      border: 1px solid var(--cyan);
+    }
   </style>
 </head>
 <body>
@@ -764,13 +1096,23 @@ HTML_CALCULADORA = """<!doctype html>
       <pre id="saida">Carregando orçamento...</pre>
       <div class="btn-row">
         <button class="btn-cyan" onclick="copiarSaida()">📋 COPIAR TEXTO ATUAL</button>
+        <button class="btn-green" onclick="gerarLinkProposta()">🔗 GERAR LINK DA PROPOSTA</button>
         <button class="btn-wpp" onclick="enviarWhatsApp()">💬 ENVIAR VIA WHATSAPP</button>
+      </div>
+
+      <div id="box_link_proposta" class="link-proposta-box" style="display:none;">
+        <label for="input_link_proposta">Link da proposta futurista (aceite abre WhatsApp para 19990216320):</label>
+        <div class="btn-row" style="margin-top:6px;">
+          <input id="input_link_proposta" type="text" readonly />
+          <button class="btn-cyan" onclick="copiarLinkProposta()">COPIAR LINK</button>
+          <a id="link_abrir_proposta" class="btn-link-abrir btn-green" href="#" target="_blank">ABRIR PÁGINA</a>
+        </div>
       </div>
     </div>
   </div>
 
   <script>
-    let ultimoResultado = { texto_cliente: '', texto_interno: '' };
+    let ultimoResultado = { texto_cliente: '', texto_interno: '', proposta_web: null };
     let modoVis = 'cliente';
 
     function val(id) { return document.getElementById(id).value; }
@@ -851,6 +1193,43 @@ HTML_CALCULADORA = """<!doctype html>
       renderizarSaida();
     }
 
+    async function gerarLinkProposta() {
+      const r = await fetch('/api/calcular', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(payloadAtual())
+      });
+      if (r.status === 401) { window.location.reload(); return; }
+      const calc = await r.json();
+      if (calc.erro) return;
+      ultimoResultado = calc;
+      renderizarSaida();
+
+      const resp = await fetch('/api/gerar-link-proposta', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(calc.proposta_web || {})
+      });
+      if (resp.status === 401) { window.location.reload(); return; }
+      const data = await resp.json();
+      if (!data.url) return;
+
+      document.getElementById('input_link_proposta').value = data.url;
+      document.getElementById('link_abrir_proposta').href = data.url;
+      document.getElementById('box_link_proposta').style.display = 'block';
+    }
+
+    function copiarLinkProposta() {
+      const inp = document.getElementById('input_link_proposta');
+      if (!inp || !inp.value) return;
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText(inp.value);
+      } else {
+        inp.select();
+        document.execCommand('copy');
+      }
+    }
+
     function limparCampos() {
       setVal('operacao', 'Investigação e Monitoramento de Campo');
       setVal('cidade', '');
@@ -864,7 +1243,7 @@ HTML_CALCULADORA = """<!doctype html>
       setVal('periculosidade_dia', '100.00');
       setVal('hotel_diaria', '160.00');
       setVal('passagem_aerea', '0.00');
-      ultimoResultado = { texto_cliente: 'Campos limpos.', texto_interno: 'Campos limpos.' };
+      ultimoResultado = { texto_cliente: 'Campos limpos.', texto_interno: 'Campos limpos.', proposta_web: null };
       renderizarSaida();
     }
 
@@ -941,8 +1320,26 @@ def iniciar_calculadora_web(porta: int = 8799, abrir_navegador: bool = True) -> 
             self.end_headers()
             self.wfile.write(raw)
 
+        def _base_url_requisicao(self) -> str:
+            host = self.headers.get("Host") or f"{ip_local}:{porta_ativa}"
+            proto = self.headers.get("X-Forwarded-Proto") or "http"
+            return f"{proto}://{host}"
+
         def do_GET(self) -> None:
             rota = urllib.parse.urlparse(self.path).path
+
+            match_prop = re.fullmatch(r"/p/([A-Za-z0-9_-]+)", rota)
+            if match_prop:
+                token_prop = match_prop.group(1)
+                with PROPOSTAS_LOCK:
+                    entry = PROPOSTAS_SALVAS.get(token_prop)
+                if not entry:
+                    self._enviar_html(404, "<h3>Link de proposta inválido ou expirado.</h3>")
+                    return
+                pagina_prop = renderizar_pagina_proposta_futurista(token_prop, entry.get("dados") or {})
+                self._enviar_html(200, pagina_prop)
+                return
+
             if not self._esta_autenticado():
                 self._enviar_login()
                 return
@@ -989,6 +1386,16 @@ def iniciar_calculadora_web(porta: int = 8799, abrir_navegador: bool = True) -> 
                 self._enviar_login("Usuário ou senha inválidos.")
                 return
 
+            match_aceite = re.fullmatch(r"/api/proposta/([A-Za-z0-9_-]+)/aceita", rota)
+            if match_aceite:
+                token_prop = match_aceite.group(1)
+                with PROPOSTAS_LOCK:
+                    if token_prop in PROPOSTAS_SALVAS:
+                        PROPOSTAS_SALVAS[token_prop]["aceita"] = True
+                        PROPOSTAS_SALVAS[token_prop]["aceita_em"] = datetime.now().strftime("%d/%m/%Y %H:%M")
+                self._json(200, {"ok": True})
+                return
+
             if not self._esta_autenticado():
                 self._json(401, {"erro": "Sessão não autenticada. Faça login para acessar."})
                 return
@@ -1012,6 +1419,10 @@ def iniciar_calculadora_web(porta: int = 8799, abrir_navegador: bool = True) -> 
                 self._json(200, info_rota)
             elif rota == "/api/calcular":
                 self._json(200, calcular_orcamento_completo(dados))
+            elif rota == "/api/gerar-link-proposta":
+                token_prop = criar_proposta_link(dados)
+                url_prop = f"{self._base_url_requisicao()}/p/{token_prop}"
+                self._json(200, {"token": token_prop, "url": url_prop})
             else:
                 self._json(404, {"erro": "Rota não encontrada"})
 
