@@ -43,7 +43,7 @@ BASE_LAT = -22.6940472
 BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
 
-WHATSAPP_NUMERO = "5519990216320"
+WHATSAPP_NUMERO = "5519990256320"
 MENSAGEM_ACEITE = "proposta aceita , enviar formulario !"
 
 USUARIO_REMOTO = os.environ.get("AIC_USER", "charliesp")
