@@ -729,7 +729,30 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     .validade-txt {{
       font-size: 12px;
       color: #94a3b8;
+      margin-bottom: 14px;
+    }}
+    .motivos-box {{
+      background: rgba(4, 13, 30, 0.88);
+      border: 1px solid rgba(0, 229, 255, 0.28);
+      border-radius: 10px;
+      padding: 14px 16px;
       margin-bottom: 20px;
+    }}
+    .motivos-txt {{
+      margin: 0 0 10px 0;
+      font-size: 13.5px;
+      line-height: 1.55;
+      color: #dbeafe;
+    }}
+    .motivos-lista {{
+      margin: 0;
+      padding-left: 18px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #bae6fd;
+    }}
+    .motivos-lista li {{
+      margin-bottom: 5px;
     }}
     .acoes {{
       display: flex;
@@ -811,6 +834,18 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       </div>
 
       <div class="validade-txt">Validade da proposta: {validade_txt}.</div>
+
+      <div class="motivos-box">
+        <div class="sec-title">Por que contratar a A.I.C — Agência de Investigação Charlie</div>
+        <p class="motivos-txt">
+          Quando a decisão exige clareza e segurança, improviso custa caro. A <strong>A.I.C — Agência de Investigação Charlie</strong> atua com <strong>cumprimento rigoroso das leis</strong>, <strong>atuação firme na discrição</strong> e foco em evidências objetivas para proteger seus interesses do início ao fim.
+        </p>
+        <ul class="motivos-lista">
+          <li><strong>Cumprimento rigoroso das leis:</strong> apuração conduzida dentro da legalidade, com métodos lícitos e ética profissional.</li>
+          <li><strong>Atuação firme na discrição:</strong> postura reservada e criteriosa em campo para evitar exposição ou alertas indevidos.</li>
+          <li><strong>Provas organizadas e claras:</strong> registros técnicos e relatório circunstanciado prontos para orientar suas próximas decisões.</li>
+        </ul>
+      </div>
 
       <div class="acoes">
         <a class="btn-aceitar" href="{e(link_aceite)}" onclick="registrarAceite()">Aceitar proposta e pedir formulário</a>
