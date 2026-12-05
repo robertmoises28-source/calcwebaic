@@ -110,6 +110,8 @@ def formatar_prazo_dias(prazo_raw: str | None) -> str:
     if re.fullmatch(r"\d+", limpo):
         qtd = int(limpo)
         return f"{qtd} {'dia' if qtd == 1 else 'dias'} corridos"
+    if re.fullmatch(r"\d+\s*dias?", limpo, flags=re.IGNORECASE):
+        return f"{limpo} corridos"
     return limpo
 
 
@@ -430,8 +432,6 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     if normalizar_texto(cidade) == "piracicaba" and bairro:
         destino_cliente = f"{cidade} - {uf} / {bairro} (Base operacional: {ORIGEM_ORCAMENTO_LABEL})"
 
-    escopo_formatado = f"{dias:02d} dias de operação (Prazo: {prazo_dias})"
-
     itens_inclusos = [
         "Equipe técnica especializada em campo (campana e monitoramento)",
         "Deslocamento operacional completo",
@@ -449,7 +449,6 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "=" * 64,
         f"OPERAÇÃO : {operacao}",
         f"LOCAL    : {destino_cliente}",
-        f"ESCOPO   : {escopo_formatado}",
         f"PRAZO    : {prazo_dias}",
         "",
         "--- O QUE ESTÁ INCLUSO ---",
@@ -526,7 +525,6 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "data": data_hoje,
         "operacao": operacao,
         "local": destino_cliente,
-        "escopo": escopo_formatado,
         "prazo_dias": prazo_dias,
         "incluso": itens_inclusos,
         "investimento": formatar_brl(total_comercial),
@@ -567,10 +565,6 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     operacao_txt = e(str(prop.get("operacao") or "Investigação e Monitoramento de Campo"))
     local_txt = e(str(prop.get("local") or ORIGEM_ORCAMENTO_LABEL))
     prazo_val = formatar_prazo_dias(str(prop.get("prazo_dias") or ""))
-    escopo_raw = str(prop.get("escopo") or f"05 dias de operação (Prazo: {prazo_val})")
-    if "Prazo:" not in escopo_raw:
-        escopo_raw = f"{escopo_raw} (Prazo: {prazo_val})"
-    escopo_txt = e(escopo_raw)
     prazo_txt = e(prazo_val)
     investimento_txt = e(str(prop.get("investimento") or "R$ 0,00"))
     pagamento_txt = e(str(prop.get("pagamento") or ""))
@@ -840,11 +834,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
           <div class="info-val">{local_txt}</div>
         </div>
         <div class="info-row">
-          <div class="info-label">Escopo</div>
-          <div class="info-val">{escopo_txt}</div>
-        </div>
-        <div class="info-row">
-          <div class="info-label">Prazo Estimado do Caso</div>
+          <div class="info-label">Prazo</div>
           <div class="info-val">{prazo_txt}</div>
         </div>
       </div>
@@ -1103,7 +1093,7 @@ HTML_CALCULADORA = """<!doctype html>
       <div>
         <div><strong>Acesso no celular / outro dispositivo:</strong></div>
         <div style="margin:6px 0;"><a href="__MOBILE_URL__" style="color:#00e5ff;">__MOBILE_URL__</a></div>
-        <div class="muted" id="status_web">Origem: Piracicaba - SP • Modo padrão: Proposta enxuta para cliente</div>
+        <div class="muted" id="status_web">Origem: Piracicaba - SP • Proposta exibe apenas o prazo em dias corridos</div>
       </div>
     </div>
   </div>
@@ -1124,8 +1114,8 @@ HTML_CALCULADORA = """<!doctype html>
         <div><label>Total Pedágios Ida+Volta (R$)</label><input id="pedagio_ida_volta" value="14.80" /></div>
         <div><label>Horas por Diária</label><input id="horas_dia" value="8" /></div>
         <div><label>Valor Hora Técnica (R$)</label><input id="valor_hora" value="100.00" /></div>
-        <div><label>Quantidade de Dias</label><input id="dias" value="7" /></div>
-        <div><label>Prazo de Dias do Caso (editável)</label><input id="prazo_dias" value="20 dias corridos" placeholder="Ex.: 20 dias corridos ou 15" /></div>
+        <div><label>Dias de Campo (uso interno)</label><input id="dias" value="7" /></div>
+        <div><label>Prazo do Caso em Dias Corridos (cliente)</label><input id="prazo_dias" value="20 dias corridos" placeholder="Ex.: 20 dias corridos ou 15" /></div>
         <div><label>Periculosidade / Dia (R$)</label><input id="periculosidade_dia" value="100.00" /></div>
         <div><label>Alimentação / Dia (R$)</label><input id="almoco_dia" value="45.00" /></div>
         <div><label>Diária Hotel (&gt;100 km) (R$)</label><input id="hotel_diaria" value="160.00" /></div>
