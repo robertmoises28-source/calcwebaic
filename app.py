@@ -43,7 +43,7 @@ BASE_LAT = -22.6940472
 BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
 
-WHATSAPP_NUMERO = "5519990256320"
+WHATSAPP_NUMERO = "5519990216320"
 MENSAGEM_ACEITE = "proposta aceita , enviar formulario !"
 
 USUARIO_REMOTO = os.environ.get("AIC_USER", "charliesp")
@@ -813,7 +813,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       <div class="validade-txt">Validade da proposta: {validade_txt}.</div>
 
       <div class="acoes">
-        <a class="btn-aceitar" href="{e(link_aceite)}" onclick="registrarAceite()">Enviar formulário</a>
+        <a class="btn-aceitar" href="{e(link_aceite)}" onclick="registrarAceite()">Aceitar proposta e pedir formulário</a>
         <a class="btn-sair" href="{e(link_sair)}">Sair</a>
       </div>
     </div>
