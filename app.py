@@ -42,6 +42,7 @@ except ImportError:
 BASE_LAT = -22.6940472
 BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
+PRAZO_PADRAO_CASO = "20 dias corridos"
 
 WHATSAPP_NUMERO = "5519990256320"
 MENSAGEM_ACEITE = "proposta aceita , enviar formulario !"
@@ -100,6 +101,16 @@ def arredondar_comercial(valor: float, modo: str = "dezena") -> float:
     if modo_limpo == "centena":
         return float(round(valor / 100.0) * 100.0)
     return float(round(valor / 10.0) * 10.0)
+
+
+def formatar_prazo_dias(prazo_raw: str | None) -> str:
+    limpo = re.sub(r"\s+", " ", (prazo_raw or "").strip())
+    if not limpo:
+        return PRAZO_PADRAO_CASO
+    if re.fullmatch(r"\d+", limpo):
+        qtd = int(limpo)
+        return f"{qtd} {'dia' if qtd == 1 else 'dias'} corridos"
+    return limpo
 
 
 def _gerar_token_sessao(usuario: str) -> str:
@@ -356,6 +367,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     horas_dia = _num(dados.get("horas_dia"), 8.0)
     valor_hora = 190.0 if fora_de_sp else _num(dados.get("valor_hora"), 80.0)
     dias = max(1, int(_num(dados.get("dias"), 5.0)))
+    prazo_dias = formatar_prazo_dias(dados.get("prazo_dias"))
     periculosidade_dia = _num(dados.get("periculosidade_dia"), periculosidade_por_cidade(cidade))
     almoco_dia = _num(dados.get("almoco_dia"), 45.0)
     hotel_diaria = 160.0 if dist_ida > 100.0 else _num(dados.get("hotel_diaria"), 160.0)
@@ -418,6 +430,8 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     if normalizar_texto(cidade) == "piracicaba" and bairro:
         destino_cliente = f"{cidade} - {uf} / {bairro} (Base operacional: {ORIGEM_ORCAMENTO_LABEL})"
 
+    escopo_formatado = f"{dias:02d} dias de operação (Prazo: {prazo_dias})"
+
     itens_inclusos = [
         "Equipe técnica especializada em campo (campana e monitoramento)",
         "Deslocamento operacional completo",
@@ -435,7 +449,8 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "=" * 64,
         f"OPERAÇÃO : {operacao}",
         f"LOCAL    : {destino_cliente}",
-        f"ESCOPO   : {dias:02d} dias de operação",
+        f"ESCOPO   : {escopo_formatado}",
+        f"PRAZO    : {prazo_dias}",
         "",
         "--- O QUE ESTÁ INCLUSO ---",
         *[f"• {item};" for item in itens_inclusos],
@@ -465,6 +480,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
 
     linhas_internas.extend([
         f"LOGÍSTICA : {modo_viagem}",
+        f"PRAZO CASO: {prazo_dias}",
         f"CARGA     : {dias} dia(s) x {horas_dia:.1f}h/dia = {total_horas:.1f} horas totais",
         "",
         "--- DETALHAMENTO INTERNO ---",
@@ -510,7 +526,8 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "data": data_hoje,
         "operacao": operacao,
         "local": destino_cliente,
-        "escopo": f"{dias:02d} dias de operação",
+        "escopo": escopo_formatado,
+        "prazo_dias": prazo_dias,
         "incluso": itens_inclusos,
         "investimento": formatar_brl(total_comercial),
         "pagamento": condicao_pagamento,
@@ -525,6 +542,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "periculosidade_dia": periculosidade_dia,
         "valor_hora": valor_hora,
         "hotel_diaria": hotel_diaria if precisa_hotel else 0.0,
+        "prazo_dias": prazo_dias,
         "proposta_web": proposta_web,
         "texto_cliente": "\n".join(linhas_cliente),
         "texto_interno": "\n".join(linhas_internas),
@@ -548,7 +566,12 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     data_txt = e(str(prop.get("data") or datetime.now().strftime("%d/%m/%Y")))
     operacao_txt = e(str(prop.get("operacao") or "Investigação e Monitoramento de Campo"))
     local_txt = e(str(prop.get("local") or ORIGEM_ORCAMENTO_LABEL))
-    escopo_txt = e(str(prop.get("escopo") or "05 dias de operação"))
+    prazo_val = formatar_prazo_dias(str(prop.get("prazo_dias") or ""))
+    escopo_raw = str(prop.get("escopo") or f"05 dias de operação (Prazo: {prazo_val})")
+    if "Prazo:" not in escopo_raw:
+        escopo_raw = f"{escopo_raw} (Prazo: {prazo_val})"
+    escopo_txt = e(escopo_raw)
+    prazo_txt = e(prazo_val)
     investimento_txt = e(str(prop.get("investimento") or "R$ 0,00"))
     pagamento_txt = e(str(prop.get("pagamento") or ""))
     validade_txt = e(str(prop.get("validade") or "5 dias corridos"))
@@ -819,6 +842,10 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
         <div class="info-row">
           <div class="info-label">Escopo</div>
           <div class="info-val">{escopo_txt}</div>
+        </div>
+        <div class="info-row">
+          <div class="info-label">Prazo Estimado do Caso</div>
+          <div class="info-val">{prazo_txt}</div>
         </div>
       </div>
 
@@ -1098,6 +1125,7 @@ HTML_CALCULADORA = """<!doctype html>
         <div><label>Horas por Diária</label><input id="horas_dia" value="8" /></div>
         <div><label>Valor Hora Técnica (R$)</label><input id="valor_hora" value="100.00" /></div>
         <div><label>Quantidade de Dias</label><input id="dias" value="7" /></div>
+        <div><label>Prazo de Dias do Caso (editável)</label><input id="prazo_dias" value="20 dias corridos" placeholder="Ex.: 20 dias corridos ou 15" /></div>
         <div><label>Periculosidade / Dia (R$)</label><input id="periculosidade_dia" value="100.00" /></div>
         <div><label>Alimentação / Dia (R$)</label><input id="almoco_dia" value="45.00" /></div>
         <div><label>Diária Hotel (&gt;100 km) (R$)</label><input id="hotel_diaria" value="160.00" /></div>
@@ -1168,6 +1196,7 @@ HTML_CALCULADORA = """<!doctype html>
         horas_dia: val('horas_dia'),
         valor_hora: val('valor_hora'),
         dias: val('dias'),
+        prazo_dias: val('prazo_dias'),
         periculosidade_dia: val('periculosidade_dia'),
         almoco_dia: val('almoco_dia'),
         hotel_diaria: val('hotel_diaria'),
@@ -1225,6 +1254,7 @@ HTML_CALCULADORA = """<!doctype html>
       ultimoResultado = d;
       setVal('valor_hora', Number(d.valor_hora).toFixed(2));
       setVal('periculosidade_dia', Number(d.periculosidade_dia).toFixed(2));
+      if (d.prazo_dias) setVal('prazo_dias', d.prazo_dias);
       renderizarSaida();
     }
 
@@ -1270,6 +1300,7 @@ HTML_CALCULADORA = """<!doctype html>
       setVal('cidade', '');
       setVal('uf', 'SP');
       setVal('bairro', '');
+      setVal('prazo_dias', '20 dias corridos');
       setVal('distancia_ida', '0.0');
       setVal('qtd_pedagios', '0');
       setVal('valor_pedagio_un', '0.00');
