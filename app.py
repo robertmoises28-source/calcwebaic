@@ -792,9 +792,22 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       cursor: pointer;
       box-shadow: 0 0 20px rgba(0, 229, 255, 0.25);
     }}
+    .btn-pdf {{
+      flex: 1;
+      min-width: 135px;
+      padding: 15px 18px;
+      border-radius: 10px;
+      border: 1px solid rgba(0, 229, 255, 0.55);
+      background: rgba(2, 132, 199, 0.22);
+      color: #7dd3fc;
+      font-size: 14px;
+      font-weight: 700;
+      text-align: center;
+      cursor: pointer;
+    }}
     .btn-sair {{
       flex: 1;
-      min-width: 130px;
+      min-width: 110px;
       padding: 15px 18px;
       border-radius: 10px;
       border: 1px solid rgba(148, 163, 184, 0.45);
@@ -805,6 +818,27 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       text-align: center;
       text-decoration: none;
       cursor: pointer;
+    }}
+    @media print {{
+      .matrix-grid, .acoes {{ display: none !important; }}
+      body {{
+        background: #ffffff !important;
+        color: #0f172a !important;
+        padding: 0 !important;
+      }}
+      .hud-card {{
+        background: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #cbd5e1 !important;
+        box-shadow: none !important;
+      }}
+      .brand, .sec-title, .info-label {{ color: #0369a1 !important; text-shadow: none !important; }}
+      .brand-sub, .chip-data, .info-val, .incluso-list li, .invest-cond, .validade-txt, .motivos-txt, .motivos-lista {{
+        color: #0f172a !important;
+        background: #f8fafc !important;
+        border-color: #cbd5e1 !important;
+      }}
+      .invest-valor {{ color: #0f172a !important; text-shadow: none !important; }}
     }}
   </style>
 </head>
@@ -866,6 +900,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
 
       <div class="acoes">
         <a class="btn-aceitar" href="{e(link_aceite)}" onclick="registrarAceite()">Aceitar proposta e pedir formulário</a>
+        <button type="button" class="btn-pdf" onclick="gerarPdfProposta()">Gerar PDF</button>
         <a class="btn-sair" href="{e(link_sair)}">Sair</a>
       </div>
     </div>
@@ -876,6 +911,10 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       if (navigator.sendBeacon) {{
         navigator.sendBeacon("/api/proposta/{e(token)}/aceita");
       }}
+    }}
+
+    function gerarPdfProposta() {{
+      window.print();
     }}
   </script>
 </body>
