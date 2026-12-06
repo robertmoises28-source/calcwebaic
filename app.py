@@ -353,6 +353,7 @@ def _num(valor, padrao: float) -> float:
 
 
 def calcular_orcamento_completo(dados: dict) -> dict:
+    cliente = re.sub(r"\s+", " ", (dados.get("cliente") or "").strip())
     operacao = (dados.get("operacao") or "Investigação e Monitoramento de Campo").strip()
     cidade = (dados.get("cidade") or "Piracicaba").strip() or "Não informada"
     uf = (dados.get("uf") or "SP").strip().upper()
@@ -447,6 +448,10 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "PROPOSTA DE SERVIÇOS — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
         f"Data: {data_hoje}",
         "=" * 64,
+    ]
+    if cliente:
+        linhas_cliente.append(f"CLIENTE  : {cliente}")
+    linhas_cliente.extend([
         f"OPERAÇÃO : {operacao}",
         f"LOCAL    : {destino_cliente}",
         f"PRAZO    : {prazo_dias}",
@@ -459,17 +464,21 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         f"CONDIÇÃO DE PAGAMENTO : {condicao_pagamento}",
         "-" * 64,
         "Validade da proposta: 5 dias corridos.",
-    ]
+    ])
 
     linhas_internas = [
         "=" * 64,
         "CONTROLE INTERNO OPERACIONAL — A.I.C (AGÊNCIA DE INVESTIGAÇÃO CHARLIE)",
         f"Data/Hora : {data_hora}",
         "=" * 64,
+    ]
+    if cliente:
+        linhas_internas.append(f"CLIENTE   : {cliente}")
+    linhas_internas.extend([
         f"ORIGEM    : {ORIGEM_ORCAMENTO_LABEL}",
         f"DESTINO   : {destino_interno}",
         f"OPERAÇÃO  : {operacao}",
-    ]
+    ])
     if fora_de_sp:
         linhas_internas.append(f"TARIFA UF : Fora de SP ({uf}) -> {formatar_brl(valor_hora)}/hora aplicado")
     if distancia_indefinida:
@@ -523,6 +532,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
 
     proposta_web = {
         "data": data_hoje,
+        "cliente": cliente,
         "operacao": operacao,
         "local": destino_cliente,
         "prazo_dias": prazo_dias,
@@ -562,6 +572,8 @@ def criar_proposta_link(dados_prop: dict) -> str:
 def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     e = html_lib.escape
     data_txt = e(str(prop.get("data") or datetime.now().strftime("%d/%m/%Y")))
+    cliente_val = re.sub(r"\s+", " ", str(prop.get("cliente") or "").strip())
+    cliente_txt = e(cliente_val)
     operacao_txt = e(str(prop.get("operacao") or "Investigação e Monitoramento de Campo"))
     local_txt = e(str(prop.get("local") or ORIGEM_ORCAMENTO_LABEL))
     prazo_val = formatar_prazo_dias(str(prop.get("prazo_dias") or ""))
@@ -569,6 +581,12 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     investimento_txt = e(str(prop.get("investimento") or "R$ 0,00"))
     pagamento_txt = e(str(prop.get("pagamento") or ""))
     validade_txt = e(str(prop.get("validade") or "5 dias corridos"))
+
+    cliente_bloco_html = (
+        f'<div class="info-row"><div class="info-label">Cliente / Razão Social</div>'
+        f'<div class="info-val">{cliente_txt}</div></div>'
+        if cliente_val else ""
+    )
 
     inclusos = prop.get("incluso") or []
     itens_html = "".join(f"<li>{e(str(item))}</li>" for item in inclusos)
@@ -870,23 +888,23 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
         padding: 4px 8px !important;
       }}
       .info-grid {{
-        gap: 5px !important;
+        gap: 4px !important;
         margin-bottom: 8px !important;
       }}
       .info-row {{
         background: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
         border-left: 3px solid #0f172a !important;
-        padding: 5px 9px !important;
+        padding: 4px 9px !important;
       }}
       .info-label, .sec-title {{
         color: #0f172a !important;
         font-size: 10px !important;
-        margin-bottom: 2px !important;
+        margin-bottom: 1px !important;
       }}
       .info-val {{
         color: #0f172a !important;
-        font-size: 11.5px !important;
+        font-size: 11px !important;
       }}
       .incluso-list {{
         margin-bottom: 8px !important;
@@ -897,7 +915,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
         border: 1px solid #e2e8f0 !important;
         padding: 4px 8px !important;
         margin-bottom: 3px !important;
-        font-size: 11px !important;
+        font-size: 10.5px !important;
       }}
       .incluso-list li::before {{
         color: #0f172a !important;
@@ -905,13 +923,13 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       .invest-box {{
         background: #f8fafc !important;
         border: 1px solid #94a3b8 !important;
-        padding: 8px 10px !important;
+        padding: 7px 10px !important;
         margin-bottom: 6px !important;
       }}
       .invest-valor {{
         color: #0f172a !important;
         text-shadow: none !important;
-        font-size: 17px !important;
+        font-size: 16.5px !important;
         margin-bottom: 2px !important;
       }}
       .invest-cond {{
@@ -924,19 +942,19 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       .motivos-box {{
         background: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
-        padding: 8px 10px !important;
+        padding: 7px 10px !important;
         margin-bottom: 0 !important;
       }}
       .motivos-txt {{
         color: #0f172a !important;
-        font-size: 10.5px !important;
-        line-height: 1.32 !important;
+        font-size: 10px !important;
+        line-height: 1.3 !important;
         margin-bottom: 4px !important;
       }}
       .motivos-lista {{
         color: #0f172a !important;
         font-size: 10px !important;
-        line-height: 1.3 !important;
+        line-height: 1.28 !important;
       }}
       .motivos-lista li {{
         margin-bottom: 1px !important;
@@ -961,6 +979,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       </div>
 
       <div class="info-grid">
+        {cliente_bloco_html}
         <div class="info-row">
           <div class="info-label">Operação</div>
           <div class="info-val">{operacao_txt}</div>
@@ -1243,6 +1262,7 @@ HTML_CALCULADORA = """<!doctype html>
     <div class="card">
       <h2>[ CALCULADORA INTERNA — PARÂMETROS & CUSTOS ]</h2>
       <div class="grid-2">
+        <div class="full"><label>Nome do Cliente / Razão Social</label><input id="cliente" value="" placeholder="Ex.: João Silva ou Empresa Ltda" /></div>
         <div class="full"><label>Tipo de Operação (aparece na proposta do cliente)</label><input id="operacao" value="Investigação e Monitoramento de Campo" /></div>
         <div><label>Cidade de Destino</label><input id="cidade" value="Charqueada" /></div>
         <div><label>Estado (UF)</label><input id="uf" value="SP" maxlength="2" /></div>
@@ -1314,6 +1334,7 @@ HTML_CALCULADORA = """<!doctype html>
 
     function payloadAtual() {
       return {
+        cliente: val('cliente'),
         operacao: val('operacao'),
         cidade: val('cidade'),
         uf: val('uf'),
@@ -1427,6 +1448,7 @@ HTML_CALCULADORA = """<!doctype html>
     }
 
     function limparCampos() {
+      setVal('cliente', '');
       setVal('operacao', 'Investigação e Monitoramento de Campo');
       setVal('cidade', '');
       setVal('uf', 'SP');
