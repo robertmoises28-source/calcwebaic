@@ -44,7 +44,15 @@ BASE_LON = -47.6552268
 ORIGEM_ORCAMENTO_LABEL = "Piracicaba - SP"
 PRAZO_PADRAO_CASO = "20 dias corridos"
 
-WHATSAPP_NUMERO = "5519990256320"
+TELEFONE_CONTATO_DIGITOS = "19990256320"
+ASSINATURA_RESPONSAVEL = "Robert Moises Eduardo da Silva"
+ASSINATURA_AGENCIA = "A.I.C — Agência de Investigação Charlie"
+ASSINATURA_IM = "687906"
+ASSINATURA_EMAIL = "charlie.investigacaosp@gmail.com"
+ASSINATURA_TELEFONE = f"({TELEFONE_CONTATO_DIGITOS[:2]}) {TELEFONE_CONTATO_DIGITOS[2:7]}-{TELEFONE_CONTATO_DIGITOS[7:]}"
+ASSINATURA_BASE = "Piracicaba - SP"
+
+WHATSAPP_NUMERO = f"55{TELEFONE_CONTATO_DIGITOS}"
 MENSAGEM_ACEITE = "proposta aceita , enviar formulario !"
 
 USUARIO_REMOTO = os.environ.get("AIC_USER", "charliesp")
@@ -352,6 +360,23 @@ def _num(valor, padrao: float) -> float:
     return float(str(valor).replace(",", "."))
 
 
+def _linhas_assinatura_texto() -> list[str]:
+    linhas = [
+        "--- ASSINATURA DO RESPONSÁVEL ---",
+        f"Responsável : {ASSINATURA_RESPONSAVEL}",
+        f"Agência     : {ASSINATURA_AGENCIA}",
+    ]
+    im_limpa = (ASSINATURA_IM or "").strip()
+    if im_limpa:
+        linhas.append(f"I.M.        : {im_limpa}")
+    linhas.extend([
+        f"E-mail      : {ASSINATURA_EMAIL}",
+        f"Telefone    : {ASSINATURA_TELEFONE}",
+        f"Base        : {ASSINATURA_BASE}",
+    ])
+    return linhas
+
+
 def calcular_orcamento_completo(dados: dict) -> dict:
     cliente = re.sub(r"\s+", " ", (dados.get("cliente") or "").strip())
     modulo = re.sub(r"\s+", " ", (dados.get("modulo") or "Campana e Monitoramento").strip())
@@ -443,6 +468,14 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     condicao_pagamento = (
         f"50% na contratação ({formatar_brl(sinal_50)}) + 50% na entrega do relatório ({formatar_brl(restante_50)})"
     )
+    assinatura_dados = {
+        "responsavel": ASSINATURA_RESPONSAVEL,
+        "agencia": ASSINATURA_AGENCIA,
+        "im": (ASSINATURA_IM or "").strip(),
+        "email": ASSINATURA_EMAIL,
+        "telefone": ASSINATURA_TELEFONE,
+        "base": ASSINATURA_BASE,
+    }
 
     linhas_cliente = [
         "=" * 64,
@@ -466,6 +499,8 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         f"CONDIÇÃO DE PAGAMENTO : {condicao_pagamento}",
         "-" * 64,
         "Validade da proposta: 5 dias corridos.",
+        "",
+        *_linhas_assinatura_texto(),
     ])
 
     linhas_internas = [
@@ -531,6 +566,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         f"VALOR COMERCIAL ({modo_arredondamento.upper()})                         : {formatar_brl(total_comercial):>12}",
         f"PARCELAS (50% / 50%)                                 : {formatar_brl(sinal_50)} + {formatar_brl(restante_50)}",
         "-" * 64,
+        *_linhas_assinatura_texto(),
     ])
 
     proposta_web = {
@@ -544,6 +580,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "investimento": formatar_brl(total_comercial),
         "pagamento": condicao_pagamento,
         "validade": "5 dias corridos",
+        "assinatura": assinatura_dados,
     }
 
     return {
@@ -555,6 +592,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
         "valor_hora": valor_hora,
         "hotel_diaria": hotel_diaria if precisa_hotel else 0.0,
         "prazo_dias": prazo_dias,
+        "assinatura": assinatura_dados,
         "proposta_web": proposta_web,
         "texto_cliente": "\n".join(linhas_cliente),
         "texto_interno": "\n".join(linhas_internas),
@@ -587,6 +625,16 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     investimento_txt = e(str(prop.get("investimento") or "R$ 0,00"))
     pagamento_txt = e(str(prop.get("pagamento") or ""))
     validade_txt = e(str(prop.get("validade") or "5 dias corridos"))
+
+    assinatura_raw = prop.get("assinatura") if isinstance(prop.get("assinatura"), dict) else {}
+    resp_txt = e(str(assinatura_raw.get("responsavel") or ASSINATURA_RESPONSAVEL))
+    agencia_txt = e(str(assinatura_raw.get("agencia") or ASSINATURA_AGENCIA))
+    im_val = str(assinatura_raw.get("im") if "im" in assinatura_raw else ASSINATURA_IM or "").strip()
+    im_txt = e(im_val)
+    email_txt = e(str(assinatura_raw.get("email") or ASSINATURA_EMAIL))
+    fone_txt = e(str(assinatura_raw.get("telefone") or ASSINATURA_TELEFONE))
+    base_txt = e(str(assinatura_raw.get("base") or ASSINATURA_BASE))
+    im_html = f" • I.M.: {im_txt}" if im_val else ""
 
     cliente_bloco_html = (
         f'<div class="info-row"><div class="info-label">Cliente / Razão Social</div>'
@@ -777,7 +825,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       border: 1px solid rgba(0, 229, 255, 0.28);
       border-radius: 10px;
       padding: 14px 16px;
-      margin-bottom: 20px;
+      margin-bottom: 16px;
     }}
     .motivos-txt {{
       margin: 0 0 10px 0;
@@ -794,6 +842,28 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     }}
     .motivos-lista li {{
       margin-bottom: 5px;
+    }}
+    .assinatura-box {{
+      background: rgba(4, 13, 30, 0.92);
+      border: 1px solid rgba(0, 229, 255, 0.34);
+      border-top: 2px solid #00e5ff;
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin-bottom: 20px;
+    }}
+    .assinatura-linha-traco {{
+      border-top: 1px solid rgba(125, 211, 252, 0.45);
+      padding-top: 8px;
+      margin-top: 14px;
+      font-size: 14px;
+      font-weight: 700;
+      color: #ffffff;
+    }}
+    .assinatura-meta {{
+      font-size: 12.5px;
+      color: #bae6fd;
+      line-height: 1.45;
+      margin-top: 3px;
     }}
     .acoes {{
       display: flex;
@@ -845,7 +915,7 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     }}
     @page {{
       size: A4 portrait;
-      margin: 5mm;
+      margin: 4.5mm;
     }}
     @media print {{
       .matrix-grid, .wave-bar, .acoes {{ display: none !important; }}
@@ -868,60 +938,60 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
         border: 1px solid #cbd5e1 !important;
         box-shadow: none !important;
         border-radius: 8px !important;
-        padding: 10px 12px !important;
+        padding: 8px 11px !important;
         break-inside: avoid !important;
         page-break-inside: avoid !important;
       }}
       .top-bar {{
-        padding-bottom: 6px !important;
-        margin-bottom: 8px !important;
+        padding-bottom: 5px !important;
+        margin-bottom: 6px !important;
         border-bottom-color: #cbd5e1 !important;
       }}
       .brand {{
-        font-size: 17px !important;
+        font-size: 16px !important;
         color: #0f172a !important;
         text-shadow: none !important;
       }}
       .brand-sub, .validade-txt {{
         color: #475569 !important;
-        font-size: 10px !important;
+        font-size: 9.5px !important;
       }}
       .chip-data {{
         background: #f1f5f9 !important;
         color: #0f172a !important;
         border-color: #cbd5e1 !important;
-        font-size: 10.5px !important;
-        padding: 4px 8px !important;
+        font-size: 10px !important;
+        padding: 3px 7px !important;
       }}
       .info-grid {{
-        gap: 4px !important;
-        margin-bottom: 8px !important;
+        gap: 3px !important;
+        margin-bottom: 6px !important;
       }}
       .info-row {{
         background: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
         border-left: 3px solid #0f172a !important;
-        padding: 4px 9px !important;
+        padding: 3px 8px !important;
       }}
       .info-label, .sec-title {{
         color: #0f172a !important;
-        font-size: 10px !important;
+        font-size: 9.5px !important;
         margin-bottom: 1px !important;
       }}
       .info-val {{
         color: #0f172a !important;
-        font-size: 11px !important;
+        font-size: 10.5px !important;
       }}
       .incluso-list {{
-        margin-bottom: 8px !important;
+        margin-bottom: 6px !important;
       }}
       .incluso-list li {{
         background: #ffffff !important;
         color: #0f172a !important;
         border: 1px solid #e2e8f0 !important;
-        padding: 4px 8px !important;
-        margin-bottom: 3px !important;
-        font-size: 10.5px !important;
+        padding: 3px 7px !important;
+        margin-bottom: 2px !important;
+        font-size: 10px !important;
       }}
       .incluso-list li::before {{
         color: #0f172a !important;
@@ -929,41 +999,61 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       .invest-box {{
         background: #f8fafc !important;
         border: 1px solid #94a3b8 !important;
-        padding: 7px 10px !important;
-        margin-bottom: 6px !important;
+        padding: 6px 9px !important;
+        margin-bottom: 5px !important;
       }}
       .invest-valor {{
         color: #0f172a !important;
         text-shadow: none !important;
-        font-size: 16.5px !important;
+        font-size: 15.5px !important;
         margin-bottom: 2px !important;
       }}
       .invest-cond {{
         color: #0f172a !important;
-        font-size: 10.5px !important;
+        font-size: 10px !important;
       }}
       .validade-txt {{
-        margin-bottom: 6px !important;
+        margin-bottom: 5px !important;
       }}
       .motivos-box {{
         background: #ffffff !important;
         border: 1px solid #cbd5e1 !important;
-        padding: 7px 10px !important;
-        margin-bottom: 0 !important;
+        padding: 6px 9px !important;
+        margin-bottom: 5px !important;
       }}
       .motivos-txt {{
         color: #0f172a !important;
-        font-size: 10px !important;
-        line-height: 1.3 !important;
-        margin-bottom: 4px !important;
+        font-size: 9.5px !important;
+        line-height: 1.25 !important;
+        margin-bottom: 3px !important;
       }}
       .motivos-lista {{
         color: #0f172a !important;
-        font-size: 10px !important;
-        line-height: 1.28 !important;
+        font-size: 9.5px !important;
+        line-height: 1.24 !important;
       }}
       .motivos-lista li {{
         margin-bottom: 1px !important;
+      }}
+      .assinatura-box {{
+        background: #f8fafc !important;
+        border: 1px solid #cbd5e1 !important;
+        border-top: 2px solid #0f172a !important;
+        padding: 6px 9px !important;
+        margin-bottom: 0 !important;
+      }}
+      .assinatura-linha-traco {{
+        border-top-color: #334155 !important;
+        padding-top: 4px !important;
+        margin-top: 8px !important;
+        font-size: 11px !important;
+        color: #0f172a !important;
+      }}
+      .assinatura-meta {{
+        color: #1e293b !important;
+        font-size: 9.5px !important;
+        line-height: 1.25 !important;
+        margin-top: 1px !important;
       }}
     }}
   </style>
@@ -1027,6 +1117,15 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
           <li><strong>Atuação firme na discrição:</strong> postura reservada e criteriosa em campo para evitar exposição ou alertas indevidos.</li>
           <li><strong>Provas organizadas e claras:</strong> registros técnicos e relatório circunstanciado prontos para orientar suas próximas decisões.</li>
         </ul>
+      </div>
+
+      <div class="assinatura-box">
+        <div class="sec-title">Assinatura e Dados do Responsável</div>
+        <div class="assinatura-linha-traco">{resp_txt}</div>
+        <div class="assinatura-meta">
+          <strong>{agencia_txt}</strong>{im_html}<br />
+          E-mail: {email_txt} • Telefone/WhatsApp: {fone_txt} • Base: {base_txt}
+        </div>
       </div>
 
       <div class="acoes">
@@ -1314,7 +1413,7 @@ HTML_CALCULADORA = """<!doctype html>
             <option value="exato">Exato (sem arredondar)</option>
           </select>
         </div>
-        <div><label>WhatsApp Destino (opcional, só DDD+Nº)</label><input id="wpp_telefone" placeholder="Ex: 19999999999" /></div>
+        <div><label>WhatsApp Destino (opcional, só DDD+Nº)</label><input id="wpp_telefone" value="19990256320" placeholder="Ex: 19990256320" /></div>
       </div>
 
       <div class="btn-row">
@@ -1340,7 +1439,7 @@ HTML_CALCULADORA = """<!doctype html>
       </div>
 
       <div id="box_link_proposta" class="link-proposta-box" style="display:none;">
-        <label for="input_link_proposta">Link da proposta futurista (aceite abre WhatsApp para 19990216320):</label>
+        <label for="input_link_proposta">Link da proposta futurista (aceite abre WhatsApp para 19990256320):</label>
         <div class="btn-row" style="margin-top:6px;">
           <input id="input_link_proposta" type="text" readonly />
           <button class="btn-cyan" onclick="copiarLinkProposta()">COPIAR LINK</button>
