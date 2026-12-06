@@ -354,6 +354,7 @@ def _num(valor, padrao: float) -> float:
 
 def calcular_orcamento_completo(dados: dict) -> dict:
     cliente = re.sub(r"\s+", " ", (dados.get("cliente") or "").strip())
+    modulo = re.sub(r"\s+", " ", (dados.get("modulo") or "Campana e Monitoramento").strip())
     operacao = (dados.get("operacao") or "Investigação e Monitoramento de Campo").strip()
     cidade = (dados.get("cidade") or "Piracicaba").strip() or "Não informada"
     uf = (dados.get("uf") or "SP").strip().upper()
@@ -452,6 +453,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     if cliente:
         linhas_cliente.append(f"CLIENTE  : {cliente}")
     linhas_cliente.extend([
+        f"MÓDULO   : {modulo}",
         f"OPERAÇÃO : {operacao}",
         f"LOCAL    : {destino_cliente}",
         f"PRAZO    : {prazo_dias}",
@@ -475,6 +477,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     if cliente:
         linhas_internas.append(f"CLIENTE   : {cliente}")
     linhas_internas.extend([
+        f"MÓDULO    : {modulo}",
         f"ORIGEM    : {ORIGEM_ORCAMENTO_LABEL}",
         f"DESTINO   : {destino_interno}",
         f"OPERAÇÃO  : {operacao}",
@@ -533,6 +536,7 @@ def calcular_orcamento_completo(dados: dict) -> dict:
     proposta_web = {
         "data": data_hoje,
         "cliente": cliente,
+        "modulo": modulo,
         "operacao": operacao,
         "local": destino_cliente,
         "prazo_dias": prazo_dias,
@@ -574,6 +578,8 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
     data_txt = e(str(prop.get("data") or datetime.now().strftime("%d/%m/%Y")))
     cliente_val = re.sub(r"\s+", " ", str(prop.get("cliente") or "").strip())
     cliente_txt = e(cliente_val)
+    modulo_val = re.sub(r"\s+", " ", str(prop.get("modulo") or "Campana e Monitoramento").strip())
+    modulo_txt = e(modulo_val)
     operacao_txt = e(str(prop.get("operacao") or "Investigação e Monitoramento de Campo"))
     local_txt = e(str(prop.get("local") or ORIGEM_ORCAMENTO_LABEL))
     prazo_val = formatar_prazo_dias(str(prop.get("prazo_dias") or ""))
@@ -981,6 +987,10 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       <div class="info-grid">
         {cliente_bloco_html}
         <div class="info-row">
+          <div class="info-label">Módulo / Tipo de Serviço</div>
+          <div class="info-val">{modulo_txt}</div>
+        </div>
+        <div class="info-row">
           <div class="info-label">Operação</div>
           <div class="info-val">{operacao_txt}</div>
         </div>
@@ -1263,7 +1273,17 @@ HTML_CALCULADORA = """<!doctype html>
       <h2>[ CALCULADORA INTERNA — PARÂMETROS & CUSTOS ]</h2>
       <div class="grid-2">
         <div class="full"><label>Nome do Cliente / Razão Social</label><input id="cliente" value="" placeholder="Ex.: João Silva ou Empresa Ltda" /></div>
-        <div class="full"><label>Tipo de Operação (aparece na proposta do cliente)</label><input id="operacao" value="Investigação e Monitoramento de Campo" /></div>
+        <div>
+          <label>Tipo de Serviço (Módulo)</label>
+          <select id="modulo" onchange="calcular()">
+            <option value="Campana e Monitoramento" selected>Campana e Monitoramento</option>
+            <option value="Investigação Conjugal / Familiar">Investigação Conjugal / Familiar</option>
+            <option value="Investigação Trabalhista / Empresarial">Investigação Trabalhista / Empresarial</option>
+            <option value="Diligência / Levantamento em Campo">Diligência / Levantamento em Campo</option>
+            <option value="Acompanhamento e Registro Probatório">Acompanhamento e Registro Probatório</option>
+          </select>
+        </div>
+        <div><label>Tipo de Operação (proposta)</label><input id="operacao" value="Investigação e Monitoramento de Campo" /></div>
         <div><label>Cidade de Destino</label><input id="cidade" value="Charqueada" /></div>
         <div><label>Estado (UF)</label><input id="uf" value="SP" maxlength="2" /></div>
         <div><label>Bairro (se Piracicaba)</label><input id="bairro" value="" /></div>
@@ -1335,6 +1355,7 @@ HTML_CALCULADORA = """<!doctype html>
     function payloadAtual() {
       return {
         cliente: val('cliente'),
+        modulo: val('modulo'),
         operacao: val('operacao'),
         cidade: val('cidade'),
         uf: val('uf'),
@@ -1449,6 +1470,7 @@ HTML_CALCULADORA = """<!doctype html>
 
     function limparCampos() {
       setVal('cliente', '');
+      setVal('modulo', 'Campana e Monitoramento');
       setVal('operacao', 'Investigação e Monitoramento de Campo');
       setVal('cidade', '');
       setVal('uf', 'SP');
