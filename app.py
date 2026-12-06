@@ -819,26 +819,128 @@ def renderizar_pagina_proposta_futurista(token: str, prop: dict) -> str:
       text-decoration: none;
       cursor: pointer;
     }}
+    @page {{
+      size: A4 portrait;
+      margin: 5mm;
+    }}
     @media print {{
-      .matrix-grid, .acoes {{ display: none !important; }}
-      body {{
+      .matrix-grid, .wave-bar, .acoes {{ display: none !important; }}
+      html, body {{
+        width: 100% !important;
+        min-height: 0 !important;
+        height: auto !important;
+        margin: 0 !important;
+        padding: 0 !important;
         background: #ffffff !important;
         color: #0f172a !important;
-        padding: 0 !important;
+      }}
+      .container {{
+        max-width: 100% !important;
+        margin: 0 !important;
       }}
       .hud-card {{
         background: #ffffff !important;
         color: #0f172a !important;
         border: 1px solid #cbd5e1 !important;
         box-shadow: none !important;
+        border-radius: 8px !important;
+        padding: 10px 12px !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
       }}
-      .brand, .sec-title, .info-label {{ color: #0369a1 !important; text-shadow: none !important; }}
-      .brand-sub, .chip-data, .info-val, .incluso-list li, .invest-cond, .validade-txt, .motivos-txt, .motivos-lista {{
+      .top-bar {{
+        padding-bottom: 6px !important;
+        margin-bottom: 8px !important;
+        border-bottom-color: #cbd5e1 !important;
+      }}
+      .brand {{
+        font-size: 17px !important;
         color: #0f172a !important;
-        background: #f8fafc !important;
-        border-color: #cbd5e1 !important;
+        text-shadow: none !important;
       }}
-      .invest-valor {{ color: #0f172a !important; text-shadow: none !important; }}
+      .brand-sub, .validade-txt {{
+        color: #475569 !important;
+        font-size: 10px !important;
+      }}
+      .chip-data {{
+        background: #f1f5f9 !important;
+        color: #0f172a !important;
+        border-color: #cbd5e1 !important;
+        font-size: 10.5px !important;
+        padding: 4px 8px !important;
+      }}
+      .info-grid {{
+        gap: 5px !important;
+        margin-bottom: 8px !important;
+      }}
+      .info-row {{
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        border-left: 3px solid #0f172a !important;
+        padding: 5px 9px !important;
+      }}
+      .info-label, .sec-title {{
+        color: #0f172a !important;
+        font-size: 10px !important;
+        margin-bottom: 2px !important;
+      }}
+      .info-val {{
+        color: #0f172a !important;
+        font-size: 11.5px !important;
+      }}
+      .incluso-list {{
+        margin-bottom: 8px !important;
+      }}
+      .incluso-list li {{
+        background: #ffffff !important;
+        color: #0f172a !important;
+        border: 1px solid #e2e8f0 !important;
+        padding: 4px 8px !important;
+        margin-bottom: 3px !important;
+        font-size: 11px !important;
+      }}
+      .incluso-list li::before {{
+        color: #0f172a !important;
+      }}
+      .invest-box {{
+        background: #f8fafc !important;
+        border: 1px solid #94a3b8 !important;
+        padding: 8px 10px !important;
+        margin-bottom: 6px !important;
+      }}
+      .invest-valor {{
+        color: #0f172a !important;
+        text-shadow: none !important;
+        font-size: 17px !important;
+        margin-bottom: 2px !important;
+      }}
+      .invest-cond {{
+        color: #0f172a !important;
+        font-size: 10.5px !important;
+      }}
+      .validade-txt {{
+        margin-bottom: 6px !important;
+      }}
+      .motivos-box {{
+        background: #ffffff !important;
+        border: 1px solid #cbd5e1 !important;
+        padding: 8px 10px !important;
+        margin-bottom: 0 !important;
+      }}
+      .motivos-txt {{
+        color: #0f172a !important;
+        font-size: 10.5px !important;
+        line-height: 1.32 !important;
+        margin-bottom: 4px !important;
+      }}
+      .motivos-lista {{
+        color: #0f172a !important;
+        font-size: 10px !important;
+        line-height: 1.3 !important;
+      }}
+      .motivos-lista li {{
+        margin-bottom: 1px !important;
+      }}
     }}
   </style>
 </head>
